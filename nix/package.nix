@@ -4,7 +4,7 @@ pkgs.buildGoModule {
   version = "0.1.0-dev";
   src = ../.;
 
-  vendorHash = "sha256-jD8v1jmMBZ4lGTDIx17L943tMWYZO6rv8Mrl13YfVEk=";
+  vendorHash = "sha256-5ttc9J+VfWslriJ22Bt/Ji6RNJBogH2VzzhOxsyglL8=";
 
   nativeBuildInputs = [pkgs.installShellFiles];
   env.CGO_ENABLED = 0;

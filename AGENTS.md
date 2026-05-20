@@ -66,7 +66,10 @@ nix flake update                 # 更新 flake.lock 依赖
 - 日志：`charm.land/log/v2`
 - 加密：`golang.org/x/crypto`（scrypt + AES-256-GCM）
 - 配置：`gopkg.in/yaml.v3`
-- UI：`github.com/pterm/pterm`（表格格式化）
+- 表格输出：`github.com/pterm/pterm`（CLI 命令的表格格式化）
+- TUI 运行时：`charm.land/bubbletea/v2`（`oci-sync tui` 子命令）
+- TUI 组件：`charm.land/bubbles/v2`（textinput / spinner / key）
+- TUI 样式：`charm.land/lipgloss/v2`
 
 禁止添加新依赖，除非有充分理由。
 

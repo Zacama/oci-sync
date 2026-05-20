@@ -178,6 +178,29 @@ oci-sync alias add x --repo registry.example.com/myteam/files
 oci-sync alias remove x
 ```
 
+### tui — 交互式终端 UI
+
+进入全屏 TUI，包含 8 个标签页：Dashboard、Browse、Push、Pull、Recent、Aliases、Labels、Settings。
+
+```bash
+oci-sync tui
+```
+
+全局键位：
+
+| 键 | 作用 |
+|------|------|
+| `1`-`8` | 切换到对应标签页 |
+| `tab` / `shift+tab` | 循环切换标签页 |
+| `t` | 在 `charm` / `slate` / `phosphor` 三套主题间循环 |
+| `L` | 弹出 / 关闭日志 overlay |
+| `?` | 切换帮助显示 |
+| `q` 或 `ctrl+c` | 退出（操作进行中需二次确认） |
+
+在 Settings 标签页按 `h/l` 切换主题、`s` 持久化到 `~/.config/oci-sync/oci-sync.yaml` 的 `tui.theme` 字段。
+
+设计稿：[docs/tui-design.html](docs/tui-design.html)（Claude Design 输出，可在浏览器中打开预览）。
+
 ### recent — 查看活动历史
 
 查看 push/pull/delete/label 等操作的历史记录（存储在本地 cache）。

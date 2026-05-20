@@ -122,7 +122,8 @@ oci-sync/
 ├── FEATURE.md                     # 产品需求文档
 ├── README.md                      # 使用文档
 ├── docs/
-│   └── design.md                  # 本设计文档
+│   ├── design.md                  # 本设计文档
+│   └── tui-design.html            # Claude Design 输出的 TUI 设计稿（参考实现）
 ├── cmd/
 │   ├── root.go                    # 根命令 & 全局配置（--quiet / -q）
 │   ├── push.go                    # push 子命令
@@ -133,10 +134,11 @@ oci-sync/
 │   ├── label.go                   # label 子命令 (set/unset)
 │   ├── alias.go                   # alias 子命令 (list/add/remove)
 │   ├── recent.go                  # recent 子命令（查看活动历史）
+│   ├── tui.go                     # tui 子命令（交互式终端 UI）
 │   └── utils.go                   # 工具函数（formatBytes）
 └── internal/
     ├── config/
-    │   └── config.go              # 配置文件支持
+    │   └── config.go              # 配置文件支持（含 tui.theme 持久化）
     ├── archive/
     │   ├── archive.go             # tar.gz 打包/解包
     │   └── archive_test.go        # 单元测试
@@ -149,8 +151,31 @@ oci-sync/
     │   └── cache.go               # Activity cache 持久化
     ├── xdg/
     │   └── xdg.go                 # XDG 目录规范支持
-    └── version/
+    ├── version/
     │   └── version.go             # 版本信息
+    └── tui/                       # 交互式 TUI（Bubble Tea v2）
+        ├── tui.go                 # Run(ctx) 入口；重定向日志到 ring buffer
+        ├── model.go               # 根 Model（8 tabs + 主题 + overlay 状态）
+        ├── update.go              # 根 Update（全局键、路由 targeted msg）
+        ├── view.go                # 根 View（chrome + tabbar + body + statusbar + overlay）
+        ├── keys.go                # GlobalKeyMap（1-8/t/L/?/q）
+        ├── messages.go            # toast/overlay 跨 tab 消息
+        ├── styles/
+        │   └── theme.go           # 3 套主题：charm / slate / phosphor
+        ├── logsink/
+        │   └── sink.go            # io.Writer ring buffer（L 键查看日志）
+        └── tabs/
+            ├── tab.go             # Tab 接口 + Ctx
+            ├── ops.go             # tea.Cmd 包装：push/pull/list/label/alias/setting
+            ├── messages.go        # dashboard 内部消息（stats）
+            ├── dashboard.go       # tab 1（活动统计 + 最近活动）
+            ├── browse.go          # tab 2（artifacts 列表 + 搜索）
+            ├── push.go            # tab 3（push 表单）
+            ├── pull.go            # tab 4（pull 表单）
+            ├── recent.go          # tab 5（活动历史）
+            ├── aliases.go         # tab 6（shortcuts 增删改）
+            ├── labels.go          # tab 7（artifact label 增删改）
+            └── settings.go        # tab 8（主题切换 + 配置查看）
 
 ---
 
@@ -266,6 +291,49 @@ type Activity struct {
 | `CacheDir` | `() string` | 缓存目录（`$XDG_CACHE_HOME` 或 `~/.cache`） |
 | `DataDir` | `() string` | 数据目录（`$XDG_DATA_HOME` 或 `~/.local/share`） |
 
+### 4.6 `internal/tui` — 交互式终端 UI
+
+`oci-sync tui` 进入全屏 TUI。基于 Bubble Tea v2 + Lipgloss v2 实现，遵循 elm
+架构（Model/Update/View）。设计稿见 [docs/tui-design.html](tui-design.html)。
+
+**核心架构**
+
+- **Root Model**：持有 8 个 tab、当前主题、overlay 状态（toast/log/quit confirm）。
+- **Tab interface**：每个 tab 实现 `ID/Init/Update/View/KeyMap/InputFocused`。
+- **Ctx**：每帧注入宽高、主题、上下文，tabs 不缓存这些值。
+- **ops/tea.Cmd 包装**：所有 OCI、归档、加密、cache I/O 在 `internal/tui/tabs/ops.go`
+  里用 `tea.Cmd` 包装，结果通过 `Targeted` 消息（带 `OriginID`）回传，路由器
+  按 origin 派发，即使用户已切到别的 tab 也能正确处理。
+- **主题系统**：`styles.Theme` 预构建 lipgloss 样式，避免每帧重建；3 套主题
+  `charm`（默认）、`slate`（lazygit/k9s）、`phosphor`（复古 CRT），可在 Settings
+  tab 持久化到 `tui.theme` 配置项。
+- **日志重定向**：`tui.Run` 将 `charm.land/log/v2` 输出重定向到 `logsink.Sink`
+  ring buffer（200 行），用户按 `L` 弹出日志 overlay。退出时恢复 `os.Stderr`。
+
+**Tab 列表**
+
+| # | Tab | 功能 |
+|---|------|------|
+| 1 | Dashboard | 活动统计 cards + 最近活动预览 |
+| 2 | Browse | 输入 registry / repo，调用 `oci.List`，支持子串过滤 |
+| 3 | Push | local + remote + passphrase + labels 表单，spinner + stage 提示 |
+| 4 | Pull | remote + dest + passphrase 表单 |
+| 5 | Recent | 活动历史表格，支持 `r` 刷新 / `c` 清空（二次确认） |
+| 6 | Aliases | shortcuts 增删改（写入 `~/.config/oci-sync/oci-sync.yaml`） |
+| 7 | Labels | 选定 artifact，加载现有 labels，逐项 add/remove |
+| 8 | Settings | 主题切换（h/l 切换，s 持久化），配置文件路径展示 |
+
+**全局键位**
+
+- `1`-`8`：切换 tab；`tab` / `shift+tab`：循环 tab
+- `t`：在三套主题之间循环（不持久化，需进 Settings 按 `s`）
+- `L`：弹出 / 关闭日志 overlay
+- `?`：切换帮助显示
+- `q`：退出（操作进行中需二次确认）
+
+`InputFocused` 状态由 active tab 上报，root 据此决定是否将单字符键交给 tab
+（避免输入框被 `1`-`8` 等全局键截胡）。
+
 ---
 
 ## 5. 依赖列表
@@ -279,6 +347,9 @@ type Activity struct {
 | `github.com/opencontainers/go-digest` | v1.0.0 | 内容摘要计算 |
 | `charm.land/log/v2` | v2 | 彩色日志输出 |
 | `golang.org/x/crypto` | v0.49.0 | scrypt KDF |
+| `charm.land/bubbletea/v2` | v2 | TUI 运行时（`oci-sync tui`） |
+| `charm.land/bubbles/v2` | v2 | TUI 组件（textinput / spinner / key） |
+| `charm.land/lipgloss/v2` | v2 | TUI 样式系统 |
 
 ---
 
